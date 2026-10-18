@@ -80,6 +80,19 @@ create table if not exists public.categories (
 );
 create unique index if not exists categories_name_idx on public.categories (list_id, lower(name));
 
+-- Saved category orders ("stores"), shared in a topic; a list can follow one
+create table if not exists public.stores (
+  id         uuid primary key default gen_random_uuid(),
+  list_id    text not null references public.lists(id) on delete cascade,   -- the topic
+  name       text not null check (char_length(name) between 1 and 40),
+  cat_order  uuid[] not null default '{}',                                   -- category ids, first to last
+  created_at timestamptz not null default now(),
+  removed_at timestamptz                                                     -- removed stores are hidden
+);
+create index if not exists stores_topic_idx on public.stores(list_id);
+alter table public.stores enable row level security;
+alter table public.sublists add column if not exists store_id uuid references public.stores(id) on delete set null;
+
 -- Lock the tables. With row level security on and no policies, the public key
 -- cannot read or write them directly. Everything goes through the functions below,
 -- which check the topic's password first.
@@ -170,11 +183,14 @@ language sql security definer set search_path = public as $$
     'created_at', l.created_at,
     'lists', coalesce((
       select json_agg(json_build_object(
-        'id', s.id, 'name', s.name, 'created_at', s.created_at, 'archived_at', s.archived_at,
+        'id', s.id, 'name', s.name, 'created_at', s.created_at, 'archived_at', s.archived_at, 'store', s.store_id,
         'open', (select count(*) from public.items i where i.sublist_id = s.id and not i.done),
         'total', (select count(*) from public.items i where i.sublist_id = s.id))
         order by s.created_at desc)
       from (select * from public.sublists where list_id = l.id order by created_at desc limit 200) s), '[]'::json),
+    'stores', coalesce((
+      select json_agg(json_build_object('id', st.id, 'name', st.name, 'order', st.cat_order) order by st.created_at)
+      from public.stores st where st.list_id = l.id and st.removed_at is null), '[]'::json),
     'categories', coalesce((
       select json_agg(json_build_object('id', c.id, 'name', c.name, 'key', c.key, 'pos', c.pos)
         order by c.pos, c.created_at)
@@ -371,10 +387,19 @@ begin
   insert into public.categories (id, list_id, name, key, pos, created_at)
   select m.new, nid, c.name, c.key, c.pos, c.created_at from public.categories c join _cat m on m.old = c.id;
 
+  create temp table _store on commit drop as
+    select id as old, gen_random_uuid() as new from public.stores where list_id = p_list and removed_at is null;
+  insert into public.stores (id, list_id, name, cat_order, created_at)
+  select m.new, nid, st.name,
+         coalesce((select array_agg(c.new order by o) from unnest(st.cat_order) with ordinality t(x, o) join _cat c on c.old = t.x), '{}'),
+         st.created_at
+    from public.stores st join _store m on m.old = st.id;
+
   create temp table _sub on commit drop as
     select id as old, gen_random_uuid() as new from public.sublists where list_id = p_list;
-  insert into public.sublists (id, list_id, name, created_at, archived_at)
-  select m.new, nid, s.name, s.created_at, s.archived_at from public.sublists s join _sub m on m.old = s.id;
+  insert into public.sublists (id, list_id, name, created_at, archived_at, store_id)
+  select m.new, nid, s.name, s.created_at, s.archived_at, (select new from _store where old = s.store_id)
+    from public.sublists s join _sub m on m.old = s.id;
 
   insert into public.items (list_id, sublist_id, text, qty, done, created_at, done_at, added_by, done_by, cats)
   select nid, (select new from _sub where old = i.sublist_id), i.text, i.qty, i.done, i.created_at, i.done_at, i.added_by, i.done_by,
@@ -414,6 +439,70 @@ begin
      where id = src and not exists (select 1 from public.items where sublist_id = src);
   end if;
   return (pouch_private.snapshot(p_list)::jsonb || jsonb_build_object('new_list', sub))::json;
+end $$;
+
+-- Save a store: a new one (p_store null) or changes to an existing one (name and/or order).
+-- Returns the topic plus "store": the store's id.
+create or replace function public.pouch_store_save(p_list text, p_pass text, p_store uuid, p_name text, p_order uuid[])
+returns json
+language plpgsql security definer set search_path = public as $$
+declare n text := left(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'), 40);
+        sid uuid;
+begin
+  perform pouch_private.check_pass(p_list, p_pass);
+  if p_store is null then
+    if n = '' then raise exception 'empty_name'; end if;
+    insert into public.stores (list_id, name, cat_order)
+    values (p_list, n, coalesce((
+      select array_agg(x order by o) from unnest(p_order) with ordinality t(x, o)
+       where x in (select id from public.categories where list_id = p_list)), '{}'))
+    returning id into sid;
+  else
+    update public.stores
+       set name = case when n = '' then name else n end,
+           cat_order = case when p_order is null then cat_order else coalesce((
+             select array_agg(x order by o) from unnest(p_order) with ordinality t(x, o)
+              where x in (select id from public.categories where list_id = p_list)), '{}') end
+     where id = p_store and list_id = p_list
+     returning id into sid;
+  end if;
+  return (pouch_private.snapshot(p_list)::jsonb || jsonb_build_object('store', sid))::json;
+end $$;
+
+-- Remove a store (lists that used it fall back to the topic's own category order)
+create or replace function public.pouch_store_remove(p_list text, p_pass text, p_store uuid)
+returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform pouch_private.check_pass(p_list, p_pass);
+  update public.stores set removed_at = now() where id = p_store and list_id = p_list;
+  update public.sublists set store_id = null where store_id = p_store and list_id = p_list;
+  return pouch_private.snapshot(p_list);
+end $$;
+
+-- Which store a list follows (null: the topic's own category order)
+create or replace function public.pouch_sub_set_store(p_list text, p_pass text, p_sub uuid, p_store uuid)
+returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform pouch_private.check_pass(p_list, p_pass);
+  update public.sublists
+     set store_id = (select id from public.stores where id = p_store and list_id = p_list and removed_at is null)
+   where id = p_sub and list_id = p_list;
+  return pouch_private.snapshot(p_list);
+end $$;
+
+-- New list with a store chosen right away
+create or replace function public.pouch_sub_create(p_list text, p_pass text, p_name text, p_move_from uuid, p_store uuid)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare r jsonb;
+begin
+  r := public.pouch_sub_create(p_list, p_pass, p_name, p_move_from)::jsonb;
+  update public.sublists
+     set store_id = (select id from public.stores where id = p_store and list_id = p_list and removed_at is null)
+   where id = (r->>'new_list')::uuid;
+  return (pouch_private.snapshot(p_list)::jsonb || jsonb_build_object('new_list', r->>'new_list'))::json;
 end $$;
 
 create or replace function public.pouch_sub_rename(p_list text, p_pass text, p_sub uuid, p_name text)
@@ -777,6 +866,10 @@ grant execute on function
   public.pouch_status(text[]),
   public.pouch_restore_copy(text,text,text,text),
   public.pouch_sub_create(text,text,text,uuid),
+  public.pouch_sub_create(text,text,text,uuid,uuid),
+  public.pouch_store_save(text,text,uuid,text,uuid[]),
+  public.pouch_store_remove(text,text,uuid),
+  public.pouch_sub_set_store(text,text,uuid,uuid),
   public.pouch_sub_rename(text,text,uuid,text),
   public.pouch_sub_items(text,text,uuid),
   public.pouch_sub_delete(text,text,uuid),

@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261018121320";</script>
-<script src="categories.js?v=20261018121320"></script>
+<script>const APP_VERSION = "20261018203802";</script>
+<script src="categories.js?v=20261018203802"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
@@ -160,7 +160,8 @@ button.person{cursor:pointer;font-family:inherit;color:inherit}
 .tagnew input{font-size:15px;padding:8px 12px;border-radius:12px}
 .tagnew .btn{padding:8px 14px;font-size:15px;border-radius:12px}
 .tagedit .link{align-self:flex-start;padding:4px 0}
-.sortbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-block:-8px -4px}
+.sortbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-block:-8px -4px}
+.sortbar .right{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-left:auto}
 .copybtn{font:600 14px var(--body);color:var(--ink);background:transparent;border:1.5px solid var(--line);border-radius:999px;padding:5px 12px;display:inline-flex;align-items:center;gap:6px}
 .copybtn svg{width:14px;height:14px}
 .copybox{width:100%;min-height:140px;font:15px/1.4 var(--body);padding:10px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
@@ -172,6 +173,14 @@ button.person{cursor:pointer;font-family:inherit;color:inherit}
 .filter::-webkit-scrollbar{display:none}
 .fchip{flex:none;border:1.5px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;font-size:14px;font-weight:600;padding:5px 12px}
 .fchip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+
+/* stores (saved category orders) */
+.storebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.storebar .fchip{font-size:15px}
+.storeacts{display:flex;gap:14px;flex-wrap:wrap}
+.storeform{display:flex;gap:8px}
+.storeform input{font-size:16px;padding:10px 12px}
+.storeform .btn{padding:10px 16px;font-size:15px}
 
 /* categories screen */
 .catlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -340,6 +349,7 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
     <button class="btn" type="button" id="newListBtn">+ New list</button>
     <form class="newlist" id="newListForm" autocomplete="off" hidden>
       <div class="field"><label for="newListName">List name</label><input id="newListName" type="text" maxlength="40"></div>
+      <div class="field" id="newListStoreWrap" hidden><label for="newListStore">Store</label><select id="newListStore"></select></div>
       <div class="row2" id="newListBtns"><button class="btn ghost" type="button" id="newListCancel">Cancel</button><button class="btn" type="submit" id="newListCreate">Create</button></div>
       <div class="moveask" id="moveAsk" hidden>
         <p id="moveQ"></p>
@@ -391,6 +401,10 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
   <div class="sortbar" id="sortBar" hidden>
     <button class="copybtn" type="button" id="copyBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 3.2V3a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3v5.5A1.5 1.5 0 0 0 3.5 10h.3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Copy list</button>
+    <div class="right">
+    <label class="sortsel" id="storeWrap" hidden>Store
+      <select id="storeSel" aria-label="Store order for this list"></select>
+    </label>
     <label class="sortsel" id="sortWrap">Sort
       <select id="sortSel">
         <option value="cat">By category</option>
@@ -399,6 +413,7 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
         <option value="time">Time added</option>
       </select>
     </label>
+    </div>
   </div>
   <div class="card" id="copyFallback" hidden>
     <p class="hint">Copying isn't allowed here. Select the text and copy it yourself:</p>
@@ -424,6 +439,15 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
   <div class="top">
     <button class="iconbtn" type="button" id="catsBack" aria-label="Back"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <h1>Categories</h1>
+  </div>
+  <div class="storebar" id="storeBar" role="group" aria-label="Which order to edit"></div>
+  <form class="storeform" id="storeForm" autocomplete="off" hidden>
+    <input id="storeName" type="text" maxlength="40" placeholder="Store name, e.g. Rema" aria-label="Store name">
+    <button class="btn ghost" type="button" id="storeCancel">Cancel</button><button class="btn" type="submit">Save</button>
+  </form>
+  <div class="storeacts" id="storeActs" hidden>
+    <button class="link" type="button" id="storeRename">Rename store</button>
+    <button class="link" type="button" id="storeRemove">Remove store</button>
   </div>
   <p class="hint" id="catsHint">Lists follow this order. Drag ⠿ to move a category, tap a name to rename it.</p>
   <ul class="catlist" id="catList"></ul>
@@ -648,13 +672,13 @@ $('#gateForm').addEventListener('submit', async e => {
 });
 
 /* ================= list state ================= */
-const L = { id:null, pass:null, name:'', mode:'hide', created:null, sub:null, lists:[], old:{}, items:[], memory:[], members:[], cats:[], online:new Set(), pending:0, channel:null, poll:null };
+const L = { id:null, pass:null, name:'', mode:'hide', created:null, sub:null, lists:[], stores:[], old:{}, items:[], memory:[], members:[], cats:[], online:new Set(), pending:0, channel:null, poll:null };
 const just = new Set();          // ids that were crossed off a moment ago (stay in place briefly)
 const deleting = new Map();      // id -> timer, for delete mode with undo
 
 async function openList(id, pass, snap, sub){
   const switching = L.id !== id;
-  if (switching){ leaveList(); L.id = id; L.pass = pass; L.lists = []; L.old = {}; L.items = []; L.memory = []; L.members = []; L.cats = []; L.created = null; filterCat = null; editingTags = null; L.online = new Set(); $('#createdText').textContent = ''; $('#people').textContent = ''; $('#listName').textContent = '…'; $('#topicName').textContent = (saved().find(l=>l.id===id)||{}).name || '…'; $('#subText').textContent = 'Loading…'; $('#sheet').hidden = true; $('#menuBtn').setAttribute('aria-expanded','false'); }
+  if (switching){ leaveList(); L.id = id; L.pass = pass; L.lists = []; L.stores = []; L.old = {}; L.items = []; L.memory = []; L.members = []; L.cats = []; L.created = null; filterCat = null; editingTags = null; L.online = new Set(); $('#createdText').textContent = ''; $('#people').textContent = ''; $('#listName').textContent = '…'; $('#topicName').textContent = (saved().find(l=>l.id===id)||{}).name || '…'; $('#subText').textContent = 'Loading…'; $('#sheet').hidden = true; $('#menuBtn').setAttribute('aria-expanded','false'); }
   if (sub && sub !== L.sub) pileOpen = null;   // each list starts with its default: closed, or open when finished
   if (sub) { L.sub = sub; show('vList'); } else if (sub === '') { L.sub = null; show('vTopic'); }
   closeSheets();
@@ -762,7 +786,7 @@ function refreshSoon(){
   }, 150);
 }
 function apply(s){
-  L.name = s.name; L.mode = s.done_mode; L.items = s.items || []; L.memory = s.memory || []; L.members = s.members || []; L.cats = s.categories || []; L.sort = s.sort_mode || 'cat'; L.created = s.created_at || null; L.lists = s.lists || [];
+  L.name = s.name; L.mode = s.done_mode; L.items = s.items || []; L.memory = s.memory || []; L.members = s.members || []; L.cats = s.categories || []; L.sort = s.sort_mode || 'cat'; L.created = s.created_at || null; L.lists = s.lists || []; L.stores = s.stores || [];
   if (L.sub && L.old[L.sub] && !L.items.some(i => i.list === L.sub)) L.items = L.items.concat(L.old[L.sub]);
   if (L.sub && L.lists.length && !L.lists.some(x => x.id === L.sub)){
     L.sub = null; history.replaceState(null, '', '#' + L.id + '.'); show('vTopic'); toast('That list has been deleted.');
@@ -1132,6 +1156,13 @@ function renderList(){
   renderFilter(activeAll);
   $('#sortBar').hidden = !visible.length;   // Copy list works on any list with items, even if all are crossed off
   $('#sortWrap').hidden = activeAll.filter(i => !i.done).length < 2;
+  // which store's order this list follows (only matters when sorting by category)
+  $('#storeWrap').hidden = !L.stores.length || sortMode() !== 'cat';
+  if (!$('#storeWrap').hidden){
+    const sel = $('#storeSel'), cur = curStore() || '';
+    sel.replaceChildren(new Option('Default', ''), ...L.stores.map(st => new Option(st.name, st.id)));
+    sel.value = cur;
+  }
   $('#sortSel').value = sortMode();
   $('#sortSel').querySelector('[value="cat"]').hidden = !L.cats.length;
   $('#sortSel').querySelector('[value="person"]').hidden = L.members.length < 2;
@@ -1149,7 +1180,8 @@ function renderList(){
   $('#pileToggle').setAttribute('aria-expanded', String(pileShown));
   $('#subText').textContent = open ? `${open} to get` : (done.length ? 'All done' : 'Empty');
 
-  $('#createdText').textContent = L.name + (list ? ' · ' + dayLabel(list.created_at) : '');
+  const st = L.stores.find(x => x.id === curStore());
+  $('#createdText').textContent = L.name + (list ? ' · ' + dayLabel(list.created_at) : '') + (st ? ' · ' + st.name : '');
   $('#createdSep').hidden = false;
   renderChips();
 }
@@ -1179,7 +1211,7 @@ function renderTopic(){
   };
   $('#activeSec').hidden = !active.length;
   $('#activeLists').replaceChildren(...active.map(x => row(x,
-    (x.open ? `${x.open} left` : 'Empty') + ' · ' + dayLabel(x.created_at))));
+    (x.open ? `${x.open} left` : 'Empty') + ' · ' + dayLabel(x.created_at) + (L.stores.find(st => st.id === x.store) ? ' · ' + L.stores.find(st => st.id === x.store).name : ''))));
   $('#historySec').hidden = !past.length;
   const shownPast = historyAll ? past : past.slice(0, 5);
   $('#historyLists').replaceChildren(...shownPast.map(x => row(x,
@@ -1246,10 +1278,19 @@ function renderChips(){
 /* ================= categories ================= */
 let filterCat = null;      // show only items with this category
 let editingTags = null;    // item whose categories are being edited
-const catPos = () => new Map(L.cats.map((c, i) => [c.id, i]));
+// A store's order first (categories it doesn't mention follow in the topic's own order)
+function orderFor(storeId){
+  const st = storeId && L.stores?.find(x => x.id === storeId);
+  const known = new Set(L.cats.map(c => c.id));
+  const first = st ? st.order.filter(id => known.has(id)) : [];
+  const seen = new Set(first);
+  return first.concat(L.cats.map(c => c.id).filter(id => !seen.has(id)));
+}
+const curStore = () => { const id = curList()?.store; return id && L.stores?.find(x => x.id === id) ? id : null; };
+const catPos = () => new Map(orderFor(curStore()).map((id, i) => [id, i]));
 function catsOf(it){
-  const pos = catPos();
-  return (it.cats || []).filter(id => pos.has(id)).sort((a, b) => pos.get(a) - pos.get(b)).map(id => L.cats[pos.get(id)]);
+  const pos = catPos(), byId = new Map(L.cats.map(c => [c.id, c]));
+  return (it.cats || []).filter(id => pos.has(id)).sort((a, b) => pos.get(a) - pos.get(b)).map(id => byId.get(id));
 }
 // List order follows category order (an item with several goes by its first); untagged items last.
 /* Sorting the open items. Shared by everyone on the list. */
@@ -1273,6 +1314,10 @@ function sorter(){
   const m = sortMode();
   return m === 'alpha' ? byAlpha : m === 'person' ? byPerson : m === 'time' ? byTime : byCategory;
 }
+$('#storeSel').addEventListener('change', e => {
+  const v = e.target.value || null, list = curList(); if (!list) return;
+  change('pouch_sub_set_store', { p_sub:list.id, p_store:v }, () => { list.store = v; });
+});
 $('#sortSel').addEventListener('change', e => { const v = e.target.value; change('pouch_set_sort', { p_mode:v }, () => { L.sort = v; }); });
 function byCategory(a, b){
   const pos = catPos();
@@ -1381,17 +1426,86 @@ async function importCats(id, pass, choice){
 
 /* Categories screen */
 let draggingCats = false;
+let catsStore = null;   // which order the Categories screen edits: null = the topic's own order
 function openCats(){
   closeSheets();
+  catsStore = L.sub ? curStore() : null;   // from a list, edit that list's store
+  $('#storeForm').hidden = true;
   show('vCats'); renderCats();
 }
+function renderStoreBar(){
+  const bar = $('#storeBar');
+  const chip = (label, id, onClick) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'fchip'; b.textContent = label;
+    if (id !== undefined) b.setAttribute('aria-pressed', String(catsStore === id));
+    b.addEventListener('click', onClick); return b;
+  };
+  bar.replaceChildren(
+    chip('Default order', null, () => { catsStore = null; $('#storeForm').hidden = true; renderCats(); }),
+    ...L.stores.map(st => chip(st.name, st.id, () => { catsStore = st.id; $('#storeForm').hidden = true; renderCats(); })),
+    chip('+ Store', undefined, () => openStoreForm(null)));
+  $('#storeActs').hidden = !catsStore || !$('#storeForm').hidden;
+  const st = L.stores.find(x => x.id === catsStore);
+  $('#catsHint').textContent = !L.stores.length
+    ? 'Lists follow this order. Drag ⠿ to move a category, tap a name to rename it. Tap “+ Store” to save a different order for a shop.'
+    : st ? `Lists set to “${st.name}” follow this order. Drag ⠿ to change it.`
+         : 'Lists without a store follow this order. Drag ⠿ to move a category, tap a name to rename it.';
+}
+let storeFormFor = null;   // null: new store, else the store being renamed
+function openStoreForm(id){
+  storeFormFor = id;
+  $('#storeName').value = id ? (L.stores.find(x => x.id === id)?.name || '') : '';
+  $('#storeForm').hidden = false; $('#storeActs').hidden = true;
+  $('#storeName').focus();
+}
+$('#storeCancel').addEventListener('click', () => { $('#storeForm').hidden = true; renderStoreBar(); });
+$('#storeForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = norm($('#storeName').value); if (!n) return;
+  if (L.stores.some(x => x.id !== storeFormFor && x.name.toLowerCase() === n.toLowerCase())){ toast(`There's already a store called ${n}`); return; }
+  const id = L.id;
+  try {
+    // a new store starts from the order shown right now
+    const s = await rpc('pouch_store_save', { p_list:id, p_pass:L.pass, p_store:storeFormFor, p_name:n,
+      p_order: storeFormFor ? null : [...$('#catList').children].map(r => r.dataset.id) });
+    if (L.id !== id) return;
+    $('#storeForm').hidden = true;
+    if (!storeFormFor){
+      catsStore = s.store;
+      // made from a list without a store: that list uses it from now on
+      if (L.sub && !curStore()){
+        apply(await rpc('pouch_sub_set_store', { p_list:id, p_pass:L.pass, p_sub:L.sub, p_store:s.store }));
+        toast(`Saved “${n}”. This list now uses it.`);
+      } else { apply(s); toast(`Saved “${n}”.`); }
+    } else { apply(s); toast('Store renamed'); }
+    L.channel && L.channel.send({ type:'broadcast', event:'changed', payload:{} });
+  } catch { toast('Couldn’t save the store. Check your connection.'); }
+});
+$('#storeRename').addEventListener('click', () => openStoreForm(catsStore));
+let storeRmT;
+$('#storeRemove').addEventListener('click', () => {
+  const b = $('#storeRemove'), st = L.stores.find(x => x.id === catsStore); if (!st) return;
+  if (!b.classList.contains('armed')){
+    b.classList.add('armed'); b.textContent = `Tap again to remove “${st.name}”`;
+    storeRmT = setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Remove store'; }, 4000); return;
+  }
+  clearTimeout(storeRmT); b.classList.remove('armed'); b.textContent = 'Remove store';
+  const sid = catsStore; catsStore = null;
+  change('pouch_store_remove', { p_store:sid }, () => {
+    L.stores = L.stores.filter(x => x.id !== sid);
+    for (const x of L.lists) if (x.store === sid) x.store = null;
+  });
+  toast(`Removed “${st.name}”. Its lists use the default order again.`);
+});
 $('#catsBtn').addEventListener('click', openCats);
 $('#catsBtn2').addEventListener('click', openCats);
 $('#catsBack').addEventListener('click', () => { show(L.sub ? 'vList' : 'vTopic'); render(); });
 function renderCats(){
   if (draggingCats || document.activeElement?.classList.contains('catname')) return;
   const ul = $('#catList');
-  ul.replaceChildren(...L.cats.map(c => {
+  renderStoreBar();
+  const byId = new Map(L.cats.map(c => [c.id, c]));
+  ul.replaceChildren(...orderFor(catsStore).map(id => byId.get(id)).map(c => {
     const li = document.createElement('li'); li.dataset.id = c.id;
     const grip = document.createElement('button'); grip.type = 'button'; grip.className = 'grip'; grip.textContent = '⠿';
     grip.setAttribute('aria-label', `Move ${c.name}. Use arrow keys or drag`);
@@ -1429,6 +1543,7 @@ function renderCats(){
     return li;
   }));
   $('#catsHint').hidden = !L.cats.length;
+  $('#storeBar').hidden = !L.cats.length;
   $('#catImportTitle').textContent = L.cats.length ? 'Add more categories' : 'Start with a set';
   const sel = $('#catImportSel'), keep = sel.value;
   fillCatChoice(sel, { exclude: L.id, selected: keep || store.get('pouch.catChoice', 'starter:no') });
@@ -1461,6 +1576,11 @@ function dragCat(e, li, grip){
 }
 function saveCatOrder(){
   const ids = [...$('#catList').children].map(r => r.dataset.id);
+  if (catsStore){
+    const st = L.stores.find(x => x.id === catsStore);
+    change('pouch_store_save', { p_store:catsStore, p_name:null, p_order:ids }, () => { if (st) st.order = ids; });
+    return;
+  }
   change('pouch_cat_order', { p_cats: ids }, () => {
     const byId = new Map(L.cats.map(c => [c.id, c]));
     L.cats = ids.map((id, i) => Object.assign(byId.get(id), { pos:i }));
@@ -1670,6 +1790,12 @@ $('#newListBtn').addEventListener('click', () => {
   $('#newListBtn').hidden = true; $('#newListForm').hidden = false;
   $('#newListName').value = dayLabel(new Date());
   $('#moveAsk').hidden = true; $('#newListBtns').hidden = false;
+  $('#newListStoreWrap').hidden = !L.stores.length;
+  if (L.stores.length){
+    const last = L.lists.find(x => x.store && L.stores.some(st => st.id === x.store));
+    $('#newListStore').replaceChildren(new Option('No store (default order)', ''), ...L.stores.map(st => new Option(st.name, st.id)));
+    $('#newListStore').value = last ? last.store : '';
+  }
   $('#newListName').focus(); $('#newListName').select();
 });
 $('#newListCancel').addEventListener('click', () => { $('#newListForm').hidden = true; $('#newListBtn').hidden = false; });
@@ -1692,7 +1818,8 @@ async function createList(from){
   const id = L.id;
   $('#newListCreate').disabled = $('#moveYes').disabled = $('#moveNo').disabled = true;
   try {
-    const s = await rpc('pouch_sub_create', { p_list:id, p_pass:L.pass, p_name:name, p_move_from:from });
+    const s = await rpc('pouch_sub_create', { p_list:id, p_pass:L.pass, p_name:name, p_move_from:from,
+      p_store: (!$('#newListStoreWrap').hidden && $('#newListStore').value) || null });
     if (L.id !== id) return;
     apply(s);
     L.channel && L.channel.send({ type:'broadcast', event:'changed', payload:{} });
