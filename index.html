@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261008153058";</script>
-<script src="categories.js?v=20261008153058"></script>
+<script>const APP_VERSION = "20261018121320";</script>
+<script src="categories.js?v=20261018121320"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
@@ -188,6 +188,14 @@ input.catname:focus{border-color:var(--gum);background:var(--bg)}
 .menurow{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left}
 .menurow span:last-child{color:var(--muted);font-weight:400}
 
+/* archived topics */
+.archtoggle{align-self:flex-start;padding:0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.archlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.archrow{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px dashed var(--line);border-radius:var(--r)}
+.archrow b{font:600 18px var(--display)}
+.archrow .meta{font-size:14px;color:var(--muted)}
+.archrow .row2 .btn{padding:10px 14px;font-size:15px}
+
 /* topic overview */
 .sechead{font:700 13px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
 .lists button .lname{display:flex;flex-direction:column;min-width:0}
@@ -261,6 +269,10 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
   <section class="field" id="myListsSec">
     <label>Your topics</label>
     <ul class="lists" id="myLists"></ul>
+  </section>
+  <section class="field" id="archSec" hidden>
+    <button class="link archtoggle" type="button" id="archToggle" aria-expanded="false"></button>
+    <ul class="archlist" id="archLists" hidden></ul>
   </section>
   <form class="card" id="newForm" autocomplete="off">
     <h2>New topic</h2>
@@ -461,6 +473,27 @@ function saveList(id, pass, name){
   all.unshift({ id, pass, name: name || '', opened: Date.now() });
   store.set('pouch.lists', all);
 }
+// Topics someone deleted, kept on this phone so you can restore your own copy
+const archived = () => store.get('pouch.archived', []);
+function markArchived(id, info){
+  const t = saved().find(l => l.id === id);
+  if (!t) return;
+  const rest = archived().filter(a => a.id !== id);
+  rest.unshift({ id, pass: t.pass, name: t.name, at: info?.deleted_at || new Date().toISOString(), by: info?.deleted_by || '' });
+  store.set('pouch.archived', rest);
+  forgetLocal(id);
+}
+function forgetArchived(id){ store.set('pouch.archived', archived().filter(a => a.id !== id)); }
+// The open topic was deleted by someone: move it to Archived topics and go home
+async function topicGone(id){
+  let info = null;
+  try { info = (await rpc('pouch_status', { p_ids: [id] }))[0]; } catch {}
+  const name = saved().find(l => l.id === id)?.name || 'This topic';
+  markArchived(id, info);
+  leaveList();
+  location.hash = '';
+  toast(`“${name}” was deleted${info?.deleted_by ? ' by ' + info.deleted_by : ''}. You can restore your own copy under Archived topics.`);
+}
 function forgetLocal(id){ store.set('pouch.lists', saved().filter(l => l.id !== id)); }
 const passFor = id => (saved().find(l => l.id === id) || {}).pass;
 
@@ -478,7 +511,7 @@ const sb = configured && window.supabase ? window.supabase.createClient(SUPABASE
 
 async function rpc(fn, args){
   const { data, error } = await sb.rpc(fn, args);
-  if (error){ const e = new Error(error.message || 'error'); e.wrong = /wrong_password/.test(error.message || ''); throw e; }
+  if (error){ const e = new Error(error.message || 'error'); e.wrong = /wrong_password/.test(error.message || ''); e.deleted = /topic_deleted/.test(error.message || ''); throw e; }
   return data;
 }
 
@@ -512,6 +545,8 @@ function renderHome(){
   const ul = $('#myLists'); ul.textContent = '';
   const all = saved();
   $('#myListsSec').hidden = all.length === 0;
+  renderArchived();
+  checkDeleted();
   for (const l of all){
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button';
@@ -543,6 +578,53 @@ $('#newForm').addEventListener('submit', async e => {
   } finally { $('#newBtn').disabled = false; }
 });
 
+// Topics deleted by someone else disappear from the start page and move to Archived topics
+let checkingDeleted = false;
+async function checkDeleted(){
+  const ids = saved().map(l => l.id);
+  if (!ids.length || checkingDeleted || !sb) return;
+  checkingDeleted = true;
+  try {
+    const gone = await rpc('pouch_status', { p_ids: ids });
+    if (gone.length){ gone.forEach(g => markArchived(g.id, g)); if (!location.hash.slice(1)) renderHome(); }
+  } catch {}
+  checkingDeleted = false;
+}
+let archOpen = false;
+function renderArchived(){
+  const list = archived();
+  $('#archSec').hidden = !list.length;
+  $('#archToggle').textContent = `Archived topics · ${list.length} ${archOpen ? '▴' : '▾'}`;
+  $('#archToggle').setAttribute('aria-expanded', String(archOpen));
+  $('#archLists').hidden = !archOpen;
+  $('#archLists').replaceChildren(...list.map(a => {
+    const li = document.createElement('li'); li.className = 'archrow';
+    const n = document.createElement('b'); n.textContent = a.name || 'Untitled topic';
+    const m = document.createElement('span'); m.className = 'meta';
+    m.textContent = 'Deleted' + (a.by ? ' by ' + a.by : '') + ' · ' + new Date(a.at).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
+    const row = document.createElement('div'); row.className = 'row2';
+    const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn ghost'; rm.textContent = 'Remove';
+    rm.addEventListener('click', () => { forgetArchived(a.id); renderArchived(); });
+    const rs = document.createElement('button'); rs.type = 'button'; rs.className = 'btn'; rs.textContent = 'Restore for me';
+    rs.addEventListener('click', () => restoreCopy(a, rs));
+    row.append(rm, rs); li.append(n, m, row); return li;
+  }));
+}
+$('#archToggle').addEventListener('click', () => { archOpen = !archOpen; renderArchived(); });
+// Restores your own private copy: same lists and items, a new link, only you in it
+async function restoreCopy(a, btn){
+  btn.disabled = true;
+  try {
+    const nid = await rpc('pouch_restore_copy', { p_list:a.id, p_pass:a.pass, p_device:deviceId(), p_name:myName() });
+    saveList(nid, a.pass, a.name); forgetArchived(a.id);
+    location.hash = nid;
+    toast('Restored as your own copy. Share it to invite people again.');
+  } catch (err) {
+    toast(err.wrong ? 'That topic’s password has changed, so it can’t be restored.' : 'Couldn’t restore it. Check your connection.');
+    btn.disabled = false;
+  }
+}
+
 /* ================= password gate ================= */
 let gateId = null;
 function showGate(id, wrong){
@@ -560,7 +642,7 @@ $('#gateForm').addEventListener('submit', async e => {
     saveList(gateId, pass, snap.name);
     openList(gateId, pass, snap);
   } catch (err) {
-    $('#gateErr').textContent = err.wrong ? 'Wrong password. Try again.' : 'Couldn’t reach the list. Check your connection.';
+    $('#gateErr').textContent = err.wrong ? 'Wrong password. Try again.' : err.deleted ? 'This topic has been deleted.' : 'Couldn’t reach the list. Check your connection.';
     $('#gateErr').hidden = false;
   } finally { $('#gateBtn').disabled = false; }
 });
@@ -580,6 +662,7 @@ async function openList(id, pass, snap, sub){
     apply(snap || await rpc('pouch_open', { p_list: id, p_pass: pass }));
   } catch (err) {
     if (err.wrong){ forgetLocal(id); leaveList(); showGate(id, true); return; }
+    if (err.deleted){ topicGone(id); return; }
     // no connection: show the copy saved on this phone
     const copy = savedCopy(id);
     if (copy) { apply(copy); replayQueue(); setOffline(true); render(); }
@@ -673,6 +756,7 @@ function refreshSoon(){
     try { const s = await rpc('pouch_open', { p_list: id, p_pass: L.pass }); if (L.id === id && !L.pending){ apply(s); setOffline(false); } }
     catch (err) {
       if (err.wrong && L.id === id){ forgetLocal(id); leaveList(); showGate(id, true); }
+      else if (err.deleted && L.id === id) topicGone(id);
       else if (isNetErr(err)) setOffline(true);
     }
   }, 150);
@@ -762,6 +846,7 @@ async function change(fn, args, optimistic){
   } catch (err) {
     L.pending--;
     if (err.wrong){ forgetLocal(id); leaveList(); showGate(id, true); return; }
+    if (err.deleted){ topicGone(id); return; }
     if (isNetErr(err)){ enqueue(call); return; }   // keep it on screen; it's sent when the connection is back
     toast('That change didn’t save.');
     refreshSoon();
@@ -1530,16 +1615,17 @@ let delArmT;
 $('#deleteListBtn').addEventListener('click', async () => {
   const b = $('#deleteListBtn');
   if (!b.classList.contains('armed')){
-    b.classList.add('armed'); b.textContent = 'Tap again to delete the topic and all its lists';
+    b.classList.add('armed'); b.textContent = 'Tap again to delete it for everyone';
     delArmT = setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Delete topic for everyone'; }, 4000); return;
   }
   clearTimeout(delArmT); b.classList.remove('armed'); b.textContent = 'Delete topic for everyone';
   const id = L.id, pass = L.pass;
   try {
-    await rpc('pouch_delete_list', { p_list:id, p_pass:pass });
-    L.channel && L.channel.send({ type:'broadcast', event:'changed', payload:{} });
+    await rpc('pouch_delete_topic', { p_list:id, p_pass:pass, p_device:deviceId() });
+    L.channel && L.channel.send({ type:'broadcast', event:'changed', payload:{} });   // others' phones notice and remove it
     pendingDeletes.length = 0; hidden.clear();
-    forgetLocal(id); location.hash = ''; toast('Topic deleted');
+    markArchived(id, { deleted_at: new Date().toISOString(), deleted_by: myName() });
+    location.hash = ''; toast('Topic deleted for everyone. Changed your mind? Restore your own copy under Archived topics.');
   } catch { toast('Couldn’t delete the topic. Check your connection.'); }
 });
 $('#forgetListBtn').addEventListener('click', () => {

@@ -19,6 +19,8 @@ create table if not exists public.lists (
 );
 alter table public.lists add column if not exists sort_mode text not null default 'cat'
   check (sort_mode in ('cat', 'alpha', 'person', 'time'));
+alter table public.lists add column if not exists deleted_at timestamptz;   -- set when someone deletes the topic
+alter table public.lists add column if not exists deleted_by text;
 
 create table if not exists public.sublists (
   id          uuid primary key default gen_random_uuid(),
@@ -102,6 +104,7 @@ begin
   if l.id is null or l.pass_hash <> crypt(coalesce(p_pass, ''), l.pass_hash) then
     raise exception 'wrong_password';
   end if;
+  if l.deleted_at is not null then raise exception 'topic_deleted'; end if;
   return l;
 end $$;
 
@@ -320,13 +323,74 @@ begin
 end $$;
 
 -- Deletes the whole list, its items, suggestions and people
-create or replace function public.pouch_delete_list(p_list text, p_pass text)
+-- Delete a topic for everyone. It is kept (not erased) so people can restore their own copy.
+create or replace function public.pouch_delete_topic(p_list text, p_pass text, p_device text)
 returns boolean
 language plpgsql security definer set search_path = public as $$
 begin
   perform pouch_private.check_pass(p_list, p_pass);
-  delete from public.lists where id = p_list;
+  update public.lists
+     set deleted_at = now(),
+         deleted_by = (select name from public.members where list_id = p_list and device_id = p_device)
+   where id = p_list;
   return true;
+end $$;
+
+-- Older app versions call this name; it now works the same way
+create or replace function public.pouch_delete_list(p_list text, p_pass text)
+returns boolean
+language sql security definer set search_path = public as $$
+  select public.pouch_delete_topic(p_list, p_pass, null)
+$$;
+
+-- Which of these topics have been deleted, when and by whom (topic links can't be guessed)
+create or replace function public.pouch_status(p_ids text[])
+returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(json_build_object('id', id, 'deleted_at', deleted_at, 'deleted_by', deleted_by)), '[]'::json)
+    from public.lists where id = any(p_ids[1:200]) and deleted_at is not null
+$$;
+
+-- Restore a deleted topic as a new, private copy for one person: same name, password, lists,
+-- items, categories and memory, but a new link and only that person in it. The original stays deleted.
+create or replace function public.pouch_restore_copy(p_list text, p_pass text, p_device text, p_name text)
+returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare l public.lists; nid text;
+begin
+  select * into l from public.lists where id = p_list;
+  if l.id is null or l.pass_hash <> crypt(coalesce(p_pass, ''), l.pass_hash) then
+    raise exception 'wrong_password';
+  end if;
+  nid := translate(encode(gen_random_bytes(12), 'base64'), '+/=', '-_');
+  insert into public.lists (id, name, pass_hash, done_mode, sort_mode)
+  values (nid, l.name, l.pass_hash, l.done_mode, l.sort_mode);
+
+  create temp table _cat on commit drop as
+    select id as old, gen_random_uuid() as new from public.categories where list_id = p_list;
+  insert into public.categories (id, list_id, name, key, pos, created_at)
+  select m.new, nid, c.name, c.key, c.pos, c.created_at from public.categories c join _cat m on m.old = c.id;
+
+  create temp table _sub on commit drop as
+    select id as old, gen_random_uuid() as new from public.sublists where list_id = p_list;
+  insert into public.sublists (id, list_id, name, created_at, archived_at)
+  select m.new, nid, s.name, s.created_at, s.archived_at from public.sublists s join _sub m on m.old = s.id;
+
+  insert into public.items (list_id, sublist_id, text, qty, done, created_at, done_at, added_by, done_by, cats)
+  select nid, (select new from _sub where old = i.sublist_id), i.text, i.qty, i.done, i.created_at, i.done_at, i.added_by, i.done_by,
+         coalesce((select array_agg(m.new) from unnest(i.cats) o join _cat m on m.old = o), '{}')
+    from public.items i where i.list_id = p_list;
+
+  insert into public.memory (list_id, key, label, uses, last_used, cats)
+  select nid, mm.key, mm.label, mm.uses, mm.last_used,
+         coalesce((select array_agg(m.new) from unnest(mm.cats) o join _cat m on m.old = o), '{}')
+    from public.memory mm where mm.list_id = p_list;
+
+  if coalesce(trim(p_name), '') <> '' and coalesce(p_device, '') <> '' then
+    insert into public.members (list_id, device_id, name) values (nid, left(p_device, 64), left(trim(p_name), 40))
+    on conflict do nothing;
+  end if;
+  return nid;
 end $$;
 
 -- New list in the topic. With p_move_from, the unbought items of that list move over.
@@ -708,7 +772,10 @@ grant execute on function
   public.pouch_set_password(text,text,text),
   public.pouch_set_sort(text,text,text),
   public.pouch_set_mode(text,text,text),
+  public.pouch_delete_topic(text,text,text),
   public.pouch_delete_list(text,text),
+  public.pouch_status(text[]),
+  public.pouch_restore_copy(text,text,text,text),
   public.pouch_sub_create(text,text,text,uuid),
   public.pouch_sub_rename(text,text,uuid,text),
   public.pouch_sub_items(text,text,uuid),

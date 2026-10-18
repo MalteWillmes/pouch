@@ -63,7 +63,8 @@ Tip: on your phone, open that address and use **Add to Home Screen** (iPhone: Sh
 - **Crossed-off items (topic ⋯ menu):**
   - **Hide it** (default): crossed-off items stay at the bottom of their list (and in History). **Clear** deletes them.
   - **Delete it:** crossed-off items are deleted after about 3 seconds, with an **Undo** button, so lists keep no history.
-- **Topic settings (⋯ on the topic screen):** rename the topic, change its password, or delete it for everyone. Changing the password locks everyone else out until you share the list again with the new link; it's also the way to remove someone's access.
+- **Topic settings (⋯ on the topic screen):** rename the topic, change its password, or delete it for everyone.
+- **Deleted topics:** deleting a topic removes it from everyone's start page. Each person who had it finds it under **Archived topics** on their start page (with who deleted it and when) and can tap **Restore for me** to get their own private copy with all its lists and items: a new link, only them in it, the original stays deleted. **Remove** clears it from the archive. Changing the password locks everyone else out until you share the list again with the new link; it's also the way to remove someone's access.
 - **Remove from this phone (topic ⋯ menu):** takes the topic off your start page. The topic itself stays, and the share link still works.
 
 ## Good to know
