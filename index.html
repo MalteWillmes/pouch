@@ -17,14 +17,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261206110433";</script>
-<script src="categories.js?v=20261206110433"></script>
+<script>const APP_VERSION = "20261206110735";</script>
+<script src="categories.js?v=20261206110735"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
   --bg:#E7EEE9; --surface:#FFFFFF; --ink:#1C2A22; --muted:#5B6B62; --line:#C9D5CD;
   --gum:#2E6A4E; --gum-ink:#FFFFFF; --gum-soft:#D6E6DC; --wattle:#F2B807; --danger:#B42318;
-  --fur:#B07A4F; --fur-light:#EBCFAF; --fur-dark:#8A5A36; --nose:#2A1E18;
+  --fur:#B07A4F; --fur-light:#EBCFAF; --note:#B4621B; --fur-dark:#8A5A36; --nose:#2A1E18;
   --display:"Fredoka", "Avenir Next Rounded", ui-rounded, system-ui, sans-serif;
   --body:"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --r:16px;
@@ -32,11 +32,11 @@
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#111814; --surface:#19231D; --ink:#E3ECE6; --muted:#8FA298; --line:#2A3830;
-  --gum:#86CDA8; --gum-ink:#0F1A14; --gum-soft:#203329; --wattle:#F5C534; --danger:#F97066;
+  --gum:#86CDA8; --gum-ink:#0F1A14; --gum-soft:#203329; --wattle:#F5C534; --danger:#F97066; --note:#F0A868;
   color-scheme:dark }}
 :root[data-theme="dark"]{
   --bg:#111814; --surface:#19231D; --ink:#E3ECE6; --muted:#8FA298; --line:#2A3830;
-  --gum:#86CDA8; --gum-ink:#0F1A14; --gum-soft:#203329; --wattle:#F5C534; --danger:#F97066;
+  --gum:#86CDA8; --gum-ink:#0F1A14; --gum-soft:#203329; --wattle:#F5C534; --danger:#F97066; --note:#F0A868;
   color-scheme:dark }
 
 *{box-sizing:border-box}
@@ -112,7 +112,7 @@ input:focus{border-color:var(--gum)}
 .box{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;transition:background .15s,border-color .15s}
 .box svg{width:14px;height:14px;opacity:0}
 .lines{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
-.inote{font-size:13px;line-height:1.25;color:var(--muted);overflow-wrap:anywhere}
+.inote{font-size:13px;line-height:1.25;color:var(--note);font-weight:600;overflow-wrap:anywhere}
 .edit2{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .edit2 .txtedit.noteedit{font-size:15px;padding:5px 10px}
 .txt{min-width:0;overflow-wrap:anywhere;background:linear-gradient(var(--ink),var(--ink)) no-repeat 0 56%/0 2px}
@@ -123,6 +123,7 @@ input.qty{width:84px;text-align:center;outline:none;border-color:var(--gum)}
 .del{flex:none;width:48px;border:0;background:none;color:var(--muted);font-size:22px;border-radius:0 var(--r) var(--r) 0}
 .del:hover{color:var(--danger)}
 .items li.done{background:transparent;border-style:dashed}
+.items li.done .inote{color:var(--muted)}
 .items li.done .txt{color:var(--muted);background-size:100% 2px}
 .items li.done .box{background:var(--wattle);border-color:var(--wattle)}
 .items li.done .box svg{opacity:1}

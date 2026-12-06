@@ -53,7 +53,7 @@ Tip: on your phone, open that address and use **Add to Home Screen** (iPhone: Sh
 - **Add several at once:** separate items with commas, like `2 milk, bread, 200g cheese`, or paste a list with one item per line.
 - **Cross off:** tap an item. Tap a crossed-off item to bring it back.
 - **Rename an item or add a note:** long-press it (right-click on a computer). Fix the name, or write a short note in the box below it (brand, flavour, size…), and press Enter. The misspelled word stops being suggested.
-- **Notes:** you can also type a note in brackets when adding, like `2 milk (lactose free)`. It shows in small grey text under the item and is included when you copy the list.
+- **Notes:** you can also type a note in brackets when adding, like `2 milk (lactose free)`. It shows in small orange text under the item and is included when you copy the list.
 - **Amounts:** type them in front of the item, like `2 milk`, `200g blueberries` or `three apples`. Items without an amount get 1. Tap the amount on an item to change it.
 - **People:** the first time you open a list, it asks for your name. Everyone who has opened the list shows at the top, with a green dot when they have it open right now. Tap your own name to change it. Once two or more people use a list, each item shows the initial of whoever added it, or whoever crossed it off.
 - **Undo:** deleting an item (×) or clearing the crossed-off pile shows an **Undo** button for a few seconds.
