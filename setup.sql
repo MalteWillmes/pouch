@@ -898,3 +898,156 @@ grant execute on function
   public.pouch_delete_item(text,text,uuid),
   public.pouch_clear_done(text,text)
 to anon, authenticated;
+
+
+-- ---------- Notes on items (brand, flavour, "the big one"…) ----------
+alter table public.items add column if not exists note text check (char_length(note) <= 80);
+
+create or replace function pouch_private.item_json(i public.items)
+returns json
+language sql stable as $$
+  select json_build_object(
+    'id', i.id, 'list', i.sublist_id, 'text', i.text, 'qty', i.qty, 'done', i.done, 'cats', i.cats, 'note', i.note,
+    'created_at', i.created_at, 'done_at', i.done_at, 'added_by', i.added_by, 'done_by', i.done_by)
+$$;
+
+-- Add one item, with an optional note. Adding an item that's already open updates its amount and note.
+create or replace function pouch_private.add_one(p_list text, p_text text, p_qty text, p_device text, p_cats uuid[], p_sub uuid, p_note text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare t text := left(regexp_replace(trim(coalesce(p_text, '')), '\s+', ' ', 'g'), 120);
+        k text := lower(t);
+        q text := nullif(left(trim(coalesce(p_qty, '')), 20), '');
+        d text := nullif(left(coalesce(p_device, ''), 64), '');
+        n text := nullif(left(regexp_replace(trim(coalesce(p_note, '')), '\s+', ' ', 'g'), 80), '');
+        sub uuid;
+        remembered uuid[];
+        c uuid[];
+        existing public.items;
+begin
+  if t = '' then return; end if;
+  select id into sub from public.sublists where id = p_sub and list_id = p_list;
+  if sub is null then sub := pouch_private.default_sub(p_list); end if;
+  insert into public.memory (list_id, key, label) values (p_list, k, t)
+  on conflict (list_id, key) do update
+    set uses = public.memory.uses + 1, last_used = now()
+  returning cats into remembered;
+  c := pouch_private.valid_cats(p_list, remembered);
+  if cardinality(c) = 0 then c := pouch_private.valid_cats(p_list, p_cats); end if;
+  select * into existing from public.items
+   where sublist_id = sub and lower(text) = k and not done limit 1;
+  if existing.id is not null then
+    update public.items
+       set qty = coalesce(q, existing.qty),
+           note = coalesce(n, existing.note),
+           cats = case when cardinality(existing.cats) = 0 then c else existing.cats end
+     where id = existing.id;
+  else
+    insert into public.items (list_id, sublist_id, text, qty, note, added_by, cats, created_at)
+    values (p_list, sub, t, coalesce(q, '1'), n, d, c, clock_timestamp());
+  end if;
+  perform pouch_private.sync_archive(sub, false);
+end $$;
+
+create or replace function pouch_private.add_one(p_list text, p_text text, p_qty text, p_device text, p_cats uuid[], p_sub uuid)
+returns void
+language sql security definer set search_path = public as $$
+  select pouch_private.add_one(p_list, p_text, p_qty, p_device, p_cats, p_sub, null)
+$$;
+
+-- Several items at once; each may carry a "note"
+create or replace function public.pouch_add_many(p_list text, p_pass text, p_items json, p_device text, p_sub uuid)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare e json; c uuid[];
+begin
+  perform pouch_private.check_pass(p_list, p_pass);
+  for e in select value from json_array_elements(p_items) limit 50 loop
+    c := null;
+    if json_typeof(e->'cats') = 'array' then
+      select array_agg(x::uuid) into c
+        from json_array_elements_text(e->'cats') x
+       where x ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+    end if;
+    perform pouch_private.add_one(p_list, e->>'text', e->>'qty', p_device, c, p_sub, e->>'note');
+  end loop;
+  return pouch_private.snapshot(p_list);
+end $$;
+
+-- Change (or clear) an item's note
+create or replace function public.pouch_set_note(p_list text, p_pass text, p_item uuid, p_note text)
+returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform pouch_private.check_pass(p_list, p_pass);
+  update public.items
+     set note = nullif(left(regexp_replace(trim(coalesce(p_note, '')), '\s+', ' ', 'g'), 80), '')
+   where id = p_item and list_id = p_list;
+  return pouch_private.snapshot(p_list);
+end $$;
+
+-- Putting a finished list's items on another list keeps their notes
+create or replace function public.pouch_sub_copy(p_list text, p_pass text, p_from uuid, p_to uuid, p_device text)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  perform pouch_private.check_pass(p_list, p_pass);
+  if not exists (select 1 from public.sublists where id = p_to and list_id = p_list) then raise exception 'no_such_list'; end if;
+  for r in select text, qty, cats, note from public.items where sublist_id = p_from and list_id = p_list order by created_at loop
+    perform pouch_private.add_one(p_list, r.text, nullif(r.qty, '1'), p_device, r.cats, p_to, r.note);
+  end loop;
+  return pouch_private.snapshot(p_list);
+end $$;
+
+-- Restoring a deleted topic copies notes too
+create or replace function public.pouch_restore_copy(p_list text, p_pass text, p_device text, p_name text)
+returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare l public.lists; nid text;
+begin
+  select * into l from public.lists where id = p_list;
+  if l.id is null or l.pass_hash <> crypt(coalesce(p_pass, ''), l.pass_hash) then
+    raise exception 'wrong_password';
+  end if;
+  nid := translate(encode(gen_random_bytes(12), 'base64'), '+/=', '-_');
+  insert into public.lists (id, name, pass_hash, done_mode, sort_mode)
+  values (nid, l.name, l.pass_hash, l.done_mode, l.sort_mode);
+
+  create temp table _cat on commit drop as
+    select id as old, gen_random_uuid() as new from public.categories where list_id = p_list;
+  insert into public.categories (id, list_id, name, key, pos, created_at)
+  select m.new, nid, c.name, c.key, c.pos, c.created_at from public.categories c join _cat m on m.old = c.id;
+
+  create temp table _store on commit drop as
+    select id as old, gen_random_uuid() as new from public.stores where list_id = p_list and removed_at is null;
+  insert into public.stores (id, list_id, name, cat_order, created_at)
+  select m.new, nid, st.name,
+         coalesce((select array_agg(c.new order by o) from unnest(st.cat_order) with ordinality t(x, o) join _cat c on c.old = t.x), '{}'),
+         st.created_at
+    from public.stores st join _store m on m.old = st.id;
+
+  create temp table _sub on commit drop as
+    select id as old, gen_random_uuid() as new from public.sublists where list_id = p_list;
+  insert into public.sublists (id, list_id, name, created_at, archived_at, store_id)
+  select m.new, nid, s.name, s.created_at, s.archived_at, (select new from _store where old = s.store_id)
+    from public.sublists s join _sub m on m.old = s.id;
+
+  insert into public.items (list_id, sublist_id, text, qty, note, done, created_at, done_at, added_by, done_by, cats)
+  select nid, (select new from _sub where old = i.sublist_id), i.text, i.qty, i.note, i.done, i.created_at, i.done_at, i.added_by, i.done_by,
+         coalesce((select array_agg(m.new) from unnest(i.cats) o join _cat m on m.old = o), '{}')
+    from public.items i where i.list_id = p_list;
+
+  insert into public.memory (list_id, key, label, uses, last_used, cats)
+  select nid, mm.key, mm.label, mm.uses, mm.last_used,
+         coalesce((select array_agg(m.new) from unnest(mm.cats) o join _cat m on m.old = o), '{}')
+    from public.memory mm where mm.list_id = p_list;
+
+  if coalesce(trim(p_name), '') <> '' and coalesce(p_device, '') <> '' then
+    insert into public.members (list_id, device_id, name) values (nid, left(p_device, 64), left(trim(p_name), 40))
+    on conflict do nothing;
+  end if;
+  return nid;
+end $$;
+
+grant execute on function public.pouch_set_note(text, text, uuid, text) to anon, authenticated;

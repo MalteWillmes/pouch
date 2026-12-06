@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261206102429";</script>
-<script src="categories.js?v=20261206102429"></script>
+<script>const APP_VERSION = "20261206110433";</script>
+<script src="categories.js?v=20261206110433"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
@@ -111,6 +111,10 @@ input:focus{border-color:var(--gum)}
 .txtedit{flex:1;min-width:0;font:inherit;font-size:17px;padding:6px 10px;border-radius:10px;border:1.5px solid var(--gum);background:var(--bg);color:var(--ink);outline:none}
 .box{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;transition:background .15s,border-color .15s}
 .box svg{width:14px;height:14px;opacity:0}
+.lines{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.inote{font-size:13px;line-height:1.25;color:var(--muted);overflow-wrap:anywhere}
+.edit2{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.edit2 .txtedit.noteedit{font-size:15px;padding:5px 10px}
 .txt{min-width:0;overflow-wrap:anywhere;background:linear-gradient(var(--ink),var(--ink)) no-repeat 0 56%/0 2px}
 .qty{flex:none;align-self:center;min-width:40px;height:32px;padding:0 10px;margin-left:4px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:700 15px var(--body);font-variant-numeric:tabular-nums;white-space:nowrap}
 .qty.one{color:var(--muted);font-weight:400}
@@ -407,7 +411,7 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
   <div class="addbar">
     <form class="addrow" id="addForm" autocomplete="off">
-      <input id="entry" type="text" placeholder="Add an item, e.g. 2 milk" maxlength="120" enterkeyhint="done" aria-label="New item">
+      <input id="entry" type="text" placeholder="Add an item, e.g. 2 milk (oat)" maxlength="120" enterkeyhint="done" aria-label="New item">
       <button class="btn" type="submit">Add</button>
     </form>
     <div class="chips" id="chips"></div>
@@ -882,12 +886,15 @@ function replayQueue(){
     if (fn === 'pouch_set_done' && it){ it.done = a.p_done; it.done_at = a.p_done ? new Date().toISOString() : null; }
     else if (fn === 'pouch_set_qty' && it) it.qty = a.p_qty;
     else if (fn === 'pouch_set_text' && it) it.text = a.p_text;
+    else if (fn === 'pouch_set_note' && it) it.note = a.p_note;
     else if (fn === 'pouch_set_cats' && it) it.cats = a.p_cats;
     else if (fn === 'pouch_delete_items') L.items = L.items.filter(i => !a.p_ids.includes(i.id));
     else if (fn === 'pouch_add' || fn === 'pouch_add_many'){
       for (const x of fn === 'pouch_add' ? [{ text:a.p_text, qty:a.p_qty, cats:a.p_cats }] : a.p_items){
+        const old = L.items.find(i => i.list === a.p_sub && !i.done && keyOf(i.text) === keyOf(x.text));
+        if (old && x.note) old.note = x.note;
         if (!L.items.some(i => i.list === a.p_sub && !i.done && keyOf(i.text) === keyOf(x.text)))
-          L.items.push({ id:'tmp-' + (++tmpN), list:a.p_sub, text:x.text, qty:x.qty || '1', cats:x.cats || [], done:false, added_by:deviceId(), created_at:new Date().toISOString() });
+          L.items.push({ id:'tmp-' + (++tmpN), list:a.p_sub, text:x.text, qty:x.qty || '1', note:x.note || null, cats:x.cats || [], done:false, added_by:deviceId(), created_at:new Date().toISOString() });
       }
     }
   }
@@ -940,25 +947,36 @@ function parseQty(raw){
   return { qty: null, text: t };
 }
 const cleanQty = q => norm(q || '').slice(0, 20) || '1';
+// A note goes in brackets after the item: "milk (lactose free)"
+function splitNote(text){
+  const m = text.match(/^(.*?)\s*\(([^()]*)\)?\s*$/);
+  if (!m || !norm(m[1]) || !text.includes('(')) return { text, note: null };
+  return { text: norm(m[1]), note: norm(m[2]).slice(0, 80) || null };
+}
+const cleanNote = n => norm(n || '').slice(0, 80) || null;
 
 /* ================= actions ================= */
 let tmpN = 0;
 function addItem(raw){
-  const { qty, text } = parseQty(raw); if (!text) return;
+  const pq = parseQty(raw); const qty = pq.qty;
+  const { text, note } = splitNote(pq.text); if (!text) return;
   const k = keyOf(text);
   const existing = curItems().find(i => keyOf(i.text) === k && !i.done);
   const pending = curItems().find(i => keyOf(i.text) === k && deleting.has(i.id));
-  if (pending){ undoDelete([pending.id]); if (qty && qty !== pending.qty) setQty(pending.id, qty); flash(pending.id); return; }
+  if (pending){ undoDelete([pending.id]); if (qty && qty !== pending.qty) setQty(pending.id, qty); if (note) setNote(pending.id, note); flash(pending.id); return; }
   if (existing && !deleting.has(existing.id)){
     if (qty && qty !== existing.qty) setQty(existing.id, qty);
+    if (note && note !== existing.note) setNote(existing.id, note);
     flash(existing.id); return;
   }
   const cats = guessCats(text);
-  change('pouch_add', { p_text: text, p_qty: qty, p_device: deviceId(), p_cats: cats, p_sub: L.sub }, () => {
-    L.items.push({ id:'tmp-' + (++tmpN), list: L.sub, text, qty: qty || '1', cats, done:false, added_by: deviceId(), created_at:new Date().toISOString() });
+  const add = () => {
+    L.items.push({ id:'tmp-' + (++tmpN), list: L.sub, text, qty: qty || '1', note, cats, done:false, added_by: deviceId(), created_at:new Date().toISOString() });
     const m = L.memory.find(m => m.key === k);
     if (m) m.uses++; else L.memory.push({ key:k, label:text, uses:1 });
-  });
+  };
+  if (note) change('pouch_add_many', { p_items: [{ text, qty, cats, note }], p_device: deviceId(), p_sub: L.sub }, add);
+  else change('pouch_add', { p_text: text, p_qty: qty, p_device: deviceId(), p_cats: cats, p_sub: L.sub }, add);
 }
 function toggle(id){
   const it = L.items.find(i => i.id === id); if (!it) return;
@@ -986,24 +1004,35 @@ function toggle(id){
 /* "2 milk, bread; 200g cheese" or pasted lines -> several items.
    A comma between digits ("1,5 kg") is a decimal, not a separator. */
 function splitItems(raw){
-  return raw.split(/\s*(?:[;\n\r•]|,(?!\d))\s*/).map(t => norm(t.replace(/^[-*–]\s+/, ''))).filter(Boolean);
+  const out = []; let cur = '', depth = 0;
+  for (let i = 0; i < raw.length; i++){
+    const ch = raw[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    const sep = /[;\n\r•]/.test(ch) || (ch === ',' && depth === 0 && !/\d/.test(raw[i + 1] || ''));
+    if (sep){ out.push(cur); cur = ''; if (ch === '\n' || ch === '\r' || ch === ';' || ch === '•') depth = 0; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out.map(t => norm(t.replace(/^[-*–]\s+/, ''))).filter(Boolean);
 }
 function addMany(parts){
   const seen = new Set(), batch = [];
   for (const raw of parts){
-    const { qty, text } = parseQty(raw);
+    const pq = parseQty(raw);
+    const { text, note } = splitNote(pq.text), qty = pq.qty;
     const k = keyOf(text);
     if (!text || seen.has(k)) continue;
-    seen.add(k); batch.push({ text, qty, cats: guessCats(text) });
+    seen.add(k); batch.push(note ? { text, qty, note, cats: guessCats(text) } : { text, qty, cats: guessCats(text) });
   }
   if (!batch.length) return;
-  if (batch.length === 1){ addItem((batch[0].qty ? batch[0].qty + ' ' : '') + batch[0].text); return; }
+  if (batch.length === 1){ addItem((batch[0].qty ? batch[0].qty + ' ' : '') + batch[0].text + (batch[0].note ? ` (${batch[0].note})` : '')); return; }
   change('pouch_add_many', { p_items: batch.slice(0, 50), p_device: deviceId(), p_sub: L.sub }, () => {
-    for (const { text, qty, cats } of batch){
+    for (const { text, qty, cats, note } of batch){
       const k = keyOf(text);
       const open = curItems().find(i => keyOf(i.text) === k && !i.done);
-      if (open){ if (qty) open.qty = qty; }
-      else L.items.push({ id:'tmp-' + (++tmpN), list: L.sub, text, qty: qty || '1', cats, done:false, added_by: deviceId(), created_at:new Date().toISOString() });
+      if (open){ if (qty) open.qty = qty; if (note) open.note = note; }
+      else L.items.push({ id:'tmp-' + (++tmpN), list: L.sub, text, qty: qty || '1', note: note || null, cats, done:false, added_by: deviceId(), created_at:new Date().toISOString() });
       const m = L.memory.find(m => m.key === k);
       if (m) m.uses++; else L.memory.push({ key:k, label:text, uses:1 });
     }
@@ -1015,28 +1044,43 @@ function setQty(id, raw){
   const qty = cleanQty(raw); if (qty === it.qty) return;
   change('pouch_set_qty', { p_item:id, p_qty:qty }, () => { it.qty = qty; });
 }
+function setNote(id, raw){
+  const it = L.items.find(i => i.id === id); if (!it || id.startsWith('tmp-')) return;
+  const note = cleanNote(raw); if (note === (it.note || null)) return;
+  change('pouch_set_note', { p_item:id, p_note:note }, () => { it.note = note; });
+}
 let editingQty = null;
 let editingText = null;      // item whose name is being edited
 let pressedLong = 0;         // when a long-press opened the editor; the click that follows is ignored
-function editText(id, span){
+// Long-press an item: fix its name and write a note (brand, flavour, size…)
+function editText(id, lines, focusNote){
   const it = L.items.find(i => i.id === id); if (!it || editingText) return;
   if (editingTags){ editingTags = null; render(); return; }
   editingText = id;
+  const box = document.createElement('div'); box.className = 'edit2';
   const inp = document.createElement('input');
   inp.type = 'text'; inp.className = 'txtedit'; inp.id = 'txtEdit'; inp.maxLength = 120; inp.value = it.text;
   inp.setAttribute('aria-label', 'Rename ' + it.text); inp.setAttribute('enterkeyhint', 'done');
-  // keep taps inside the box from crossing the item off
-  ['click', 'pointerdown'].forEach(ev => inp.addEventListener(ev, e => e.stopPropagation()));
-  span.replaceWith(inp); inp.focus(); inp.select();
+  const nt = document.createElement('input');
+  nt.type = 'text'; nt.className = 'txtedit noteedit'; nt.id = 'noteEdit'; nt.maxLength = 80; nt.value = it.note || '';
+  nt.placeholder = 'Note, e.g. lactose free'; nt.setAttribute('aria-label', 'Note for ' + it.text); nt.setAttribute('enterkeyhint', 'done');
+  box.append(inp, nt);
+  // keep taps inside the editor from crossing the item off
+  ['click', 'pointerdown'].forEach(ev => box.addEventListener(ev, e => e.stopPropagation()));
+  lines.replaceWith(box);
+  if (focusNote) nt.focus(); else { inp.focus(); inp.select(); }
   let finished = false;
   const finish = save => {
     if (finished) return; finished = true; editingText = null;
-    const n = norm(inp.value);
-    if (save && n && n !== it.text) change('pouch_set_text', { p_item:id, p_text:n }, () => { it.text = n; });
-    else render();
+    const n = norm(inp.value), note = cleanNote(nt.value);
+    const textChanged = save && n && n !== it.text, noteChanged = save && note !== (it.note || null);
+    if (textChanged) change('pouch_set_text', { p_item:id, p_text:n }, () => { it.text = n; });
+    if (noteChanged) setNote(id, note);
+    if (!textChanged && !noteChanged) render();
   };
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
-  inp.addEventListener('blur', () => finish(true));
+  [inp, nt].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); }));
+  // save once focus leaves both boxes
+  box.addEventListener('focusout', e => { if (!box.contains(e.relatedTarget)) setTimeout(() => { if (!box.contains(document.activeElement)) finish(true); }, 0); });
 }
 function editQty(id, pill){
   if (editingTags){ editingTags = null; render(); return; }
@@ -1117,7 +1161,10 @@ function itemLi(it){
   const tog = document.createElement('button'); tog.type = 'button'; tog.className = 'tog';
   tog.setAttribute('aria-pressed', String(!!it.done));
   tog.innerHTML = `<span class="box">${CHECK}</span>`;
-  const t = document.createElement('span'); t.className = 'txt'; t.textContent = it.text; tog.append(t);
+  const lines = document.createElement('span'); lines.className = 'lines';
+  const t = document.createElement('span'); t.className = 'txt'; t.textContent = it.text; lines.append(t);
+  if (it.note){ const n = document.createElement('span'); n.className = 'inote'; n.textContent = it.note; lines.append(n); }
+  tog.append(lines);
   // Initial of whoever added it (or crossed it off), once more than one person uses the list
   const byDev = it.done ? (it.done_by || it.added_by) : it.added_by;
   const by = L.members.length > 1 && byDev && L.members.find(m => m.device === byDev);
@@ -1134,12 +1181,12 @@ function itemLi(it){
   tog.addEventListener('pointerdown', e => {
     if (it.id.startsWith('tmp-') || e.button > 0) return;
     startX = e.clientX; startY = e.clientY;
-    pressT = setTimeout(() => { pressT = null; pressedLong = Date.now(); editText(it.id, t); }, 550);
+    pressT = setTimeout(() => { pressT = null; pressedLong = Date.now(); editText(it.id, lines); }, 550);
   });
   tog.addEventListener('pointermove', e => { if (pressT && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cancelPress(); });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => tog.addEventListener(ev, cancelPress));
-  tog.addEventListener('contextmenu', e => { e.preventDefault(); if (!it.id.startsWith('tmp-') && editingText !== it.id){ cancelPress(); editText(it.id, t); } });
-  tog.title = 'Long-press to rename';
+  tog.addEventListener('contextmenu', e => { e.preventDefault(); if (!it.id.startsWith('tmp-') && editingText !== it.id){ cancelPress(); editText(it.id, lines); } });
+  tog.title = 'Long-press to rename or add a note';
   const q = document.createElement('button'); q.type = 'button';
   const qv = it.qty || '1';
   q.className = 'qty' + (qv === '1' ? ' one' : ''); q.textContent = qv;
@@ -1695,7 +1742,7 @@ function listAsText(){
   const shown = filterCat ? pick.filter(i => (i.cats || []).includes(filterCat)) : pick;
   const cat = filterCat && L.cats.find(c => c.id === filterCat);
   const title = L.name + (curList() ? ' – ' + curList().name : '') + (cat ? ` (${cat.name})` : '');
-  return [title, ...shown.map(i => '- ' + (i.qty && i.qty !== '1' ? i.qty + ' ' : '') + i.text)].join('\n');
+  return [title, ...shown.map(i => '- ' + (i.qty && i.qty !== '1' ? i.qty + ' ' : '') + i.text + (i.note ? ` (${i.note})` : ''))].join('\n');
 }
 $('#copyBtn').addEventListener('click', async () => {
   const text = listAsText();
