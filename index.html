@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261206110735";</script>
-<script src="categories.js?v=20261206110735"></script>
+<script>const APP_VERSION = "20261206111359";</script>
+<script src="categories.js?v=20261206111359"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
@@ -106,6 +106,9 @@ input:focus{border-color:var(--gum)}
 .items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .items li{display:flex;align-items:stretch;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-height:58px}
 .items li.flash{animation:flash .7s}
+.items li{position:relative}
+.items li.fresh::before{content:'';position:absolute;left:5px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--note)}
+.meta .newc{color:var(--note);font-weight:700}
 @keyframes flash{30%{border-color:var(--gum);box-shadow:0 0 0 3px var(--gum-soft)}}
 .tog{flex:1;min-width:0;display:flex;align-items:center;gap:14px;border:0;background:none;text-align:left;padding:12px 6px 12px 16px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .txtedit{flex:1;min-width:0;font:inherit;font-size:17px;padding:6px 10px;border-radius:10px;border:1.5px solid var(--gum);background:var(--bg);color:var(--ink);outline:none}
@@ -502,10 +505,10 @@ document.querySelectorAll('[data-joey]').forEach(el => {
 function show(view){ for (const v of ['vSetup','vHome','vGate','vTopic','vList','vCats']) $('#'+v).hidden = v !== view; window.scrollTo(0,0); }
 
 let toastTimer, toastUndo = null;
-function toast(msg, undo){
+function toast(msg, undo, ms){
   $('#toastText').textContent = msg; toastUndo = undo || null;
   $('#toastBtn').hidden = !undo; $('#toast').hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; toastUndo = null; }, undo ? 3000 : 2500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; toastUndo = null; }, ms || (undo ? 3000 : 2500));
 }
 $('#toastBtn').addEventListener('click', () => { if (toastUndo) toastUndo(); $('#toast').hidden = true; toastUndo = null; });
 
@@ -1159,6 +1162,7 @@ function itemLi(it){
   const li = document.createElement('li'); li.dataset.id = it.id;
   if (it.done) li.classList.add('done');
   if (just.has(it.id)) li.classList.add('just');
+  if (fresh.has(it.id)){ li.classList.add('fresh'); li.title = 'New since you last looked'; }
   const tog = document.createElement('button'); tog.type = 'button'; tog.className = 'tog';
   tog.setAttribute('aria-pressed', String(!!it.done));
   tog.innerHTML = `<span class="box">${CHECK}</span>`;
@@ -1218,8 +1222,63 @@ function itemLi(it){
   }
   return li;
 }
+/* ================= what changed since you last looked =================
+   Each phone remembers, per list, the newest change it has seen. Items someone else added
+   or crossed off after that get an orange dot, and a short message says who did what. */
+const seenMap = () => store.get('pouch.seen', {});
+const ts = v => v ? Date.parse(v) || 0 : 0;
+const fresh = new Set();            // ids with a dot on the open list
+let newsFor = null, seenAtOpen = 0; const told = new Set();
+const isNews = (it, since) => !it.id.startsWith('tmp-') && (
+  (it.added_by && it.added_by !== deviceId() && ts(it.created_at) > since) ||
+  (it.done && it.done_by && it.done_by !== deviceId() && ts(it.done_at) > since));
+const newestTs = items => items.reduce((m, i) => Math.max(m, ts(i.created_at), ts(i.done_at)), 0);
+function trackSeen(){
+  if (!L.sub || $('#vList').hidden){ newsFor = null; fresh.clear(); return; }
+  const items = curItems().filter(i => !i.id.startsWith('tmp-'));
+  if (!items.length) return;                       // not loaded yet
+  const all = seenMap();
+  if (newsFor !== L.sub){
+    newsFor = L.sub; fresh.clear(); told.clear();
+    seenAtOpen = all[L.sub] || 0;
+    if (!seenAtOpen) items.forEach(i => told.add(i.id));   // first visit on this phone: nothing is "new"
+  }
+  const news = items.filter(i => isNews(i, seenAtOpen));
+  news.forEach(i => fresh.add(i.id));
+  const unseen = news.filter(i => !told.has(i.id));
+  unseen.forEach(i => told.add(i.id));
+  if (unseen.length && !toastUndo) toast(newsText(unseen), null, 4500);
+  const newest = newestTs(items);
+  if (newest > (all[L.sub] || 0)){
+    all[L.sub] = newest;
+    const keys = Object.keys(all); if (keys.length > 400) keys.slice(0, keys.length - 400).forEach(k => delete all[k]);
+    store.set('pouch.seen', all);
+  }
+}
+function newsText(items){
+  const who = dev => (L.members.find(m => m.device === dev) || {}).name || 'Someone';
+  const names = devs => { const n = [...new Set(devs.map(who))]; return n.length > 2 ? n.slice(0, -1).join(', ') + ' and ' + n.at(-1) : n.join(' and '); };
+  const what = list => list.length === 1 ? list[0].text : list.length + ' items';
+  const added = items.filter(i => i.added_by && i.added_by !== deviceId() && ts(i.created_at) > seenAtOpen);
+  const done = items.filter(i => i.done && i.done_by && i.done_by !== deviceId() && ts(i.done_at) > seenAtOpen);
+  const parts = [];
+  if (added.length) parts.push(`${names(added.map(i => i.added_by))} added ${what(added)}`);
+  if (done.length){
+    const by = names(done.map(i => i.done_by));
+    if (parts.length && by === names(added.map(i => i.added_by))) return `${parts[0]} and crossed off ${what(done)}`;
+    parts.push(`${by} crossed off ${what(done)}`);
+  }
+  return parts.join(' · ');
+}
+// "3 new" on the topic screen
+function newCount(sub){
+  const since = seenMap()[sub]; if (!since) return 0;
+  return L.items.filter(i => i.list === sub && isNews(i, since)).length;
+}
+
 function render(){
   if (!L.id) return;
+  trackSeen();
   renderTopic();
   renderPeople();
   placeNameForm();
@@ -1302,6 +1361,8 @@ function renderTopic(){
     const t = document.createElement('span'); t.className = 'lname';
     const n = document.createElement('b'); n.textContent = x.name;
     const m = document.createElement('span'); m.className = 'meta'; m.textContent = meta;
+    const nc = x.archived_at ? 0 : newCount(x.id);
+    if (nc){ const c = document.createElement('span'); c.className = 'newc'; c.textContent = ` · ${nc} new`; m.append(c); }
     t.append(n, m);
     const a = document.createElement('span'); a.textContent = '›';
     b.append(t, a); b.addEventListener('click', () => { location.hash = L.id + '.' + x.id; });
