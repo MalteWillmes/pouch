@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261018203802";</script>
-<script src="categories.js?v=20261018203802"></script>
+<script>const APP_VERSION = "20261206102429";</script>
+<script src="categories.js?v=20261206102429"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
@@ -61,6 +61,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gum);outline-of
 .top h1{font:600 clamp(28px,8vw,38px)/1 var(--display);margin:0;letter-spacing:-.01em;flex:1;min-width:0;overflow-wrap:anywhere;text-wrap:balance}
 .iconbtn{width:44px;height:44px;flex:none;border-radius:50%;border:1.5px solid var(--line);background:var(--surface);display:grid;place-items:center;padding:0}
 .iconbtn svg{width:20px;height:20px}
+.crumbs{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-6px 0 -8px}
+.crumb{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:6px 12px 6px 6px;border:1.5px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:600 15px/1.1 var(--body);min-width:0;max-width:65%}
+.crumb svg{width:18px;height:18px;flex:none}
+.crumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumb.new{padding:6px 14px;color:var(--gum);flex:none}
+.newpick{display:flex;flex-wrap:wrap;gap:8px}
+.newpick .btn{flex:1 1 auto;padding:10px 14px;font-size:15px}
 .sub{color:var(--muted);font-size:14px;display:flex;align-items:center;gap:6px;margin-top:-10px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .dot.live{background:#3BA569}
@@ -364,8 +371,15 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
 <!-- List -->
 <main class="wrap" id="vList" hidden>
+  <div class="crumbs">
+    <button class="crumb" type="button" id="listBack" aria-label="Back to the topic"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="crumbTopic">…</span></button>
+    <button class="crumb new" type="button" id="crumbNew" aria-expanded="false">+ New</button>
+  </div>
+  <div class="newpick" id="newPick" hidden>
+    <button class="btn" type="button" id="pickList">New list in <span id="pickTopic"></span></button>
+    <button class="btn ghost" type="button" id="pickTopicBtn">New topic</button>
+  </div>
   <div class="top">
-    <button class="iconbtn" type="button" id="listBack" aria-label="Back to the topic"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <h1 id="listName">…</h1>
     <button class="iconbtn" type="button" id="shareBtn" aria-label="Share topic"><svg viewBox="0 0 20 20"><path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M5 9.5H4v7.5h12V9.5h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button class="iconbtn" type="button" id="listMenuBtn" aria-label="List settings" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.7" fill="currentColor"/><circle cx="10" cy="10" r="1.7" fill="currentColor"/><circle cx="15.5" cy="10" r="1.7" fill="currentColor"/></svg></button>
@@ -534,7 +548,12 @@ const configured = !SUPABASE_URL.includes('YOUR-PROJECT') && !SUPABASE_KEY.start
 const sb = configured && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 async function rpc(fn, args){
-  const { data, error } = await sb.rpc(fn, args);
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000);
+  let res;
+  try { res = await sb.rpc(fn, args).abortSignal(ac.signal); }
+  catch (e) { res = { error: { message: 'network: ' + (e && e.message || e) } }; }
+  finally { clearTimeout(t); }
+  const { data, error } = res;
   if (error){ const e = new Error(error.message || 'error'); e.wrong = /wrong_password/.test(error.message || ''); e.deleted = /topic_deleted/.test(error.message || ''); throw e; }
   return data;
 }
@@ -672,13 +691,15 @@ $('#gateForm').addEventListener('submit', async e => {
 });
 
 /* ================= list state ================= */
-const L = { id:null, pass:null, name:'', mode:'hide', created:null, sub:null, lists:[], stores:[], old:{}, items:[], memory:[], members:[], cats:[], online:new Set(), pending:0, channel:null, poll:null };
+const L = { id:null, pass:null, name:'', mode:'hide', created:null, sub:null, lists:[], stores:[], old:{}, items:[], memory:[], members:[], cats:[], online:new Set(), pending:0, gen:0, channel:null, poll:null };
+const tapLater = new Map();     // items tapped before they finished saving: crossed off once they have
 const just = new Set();          // ids that were crossed off a moment ago (stay in place briefly)
 const deleting = new Map();      // id -> timer, for delete mode with undo
 
+let launchLast = false;   // the app was just opened on the last list used
 async function openList(id, pass, snap, sub){
   const switching = L.id !== id;
-  if (switching){ leaveList(); L.id = id; L.pass = pass; L.lists = []; L.stores = []; L.old = {}; L.items = []; L.memory = []; L.members = []; L.cats = []; L.created = null; filterCat = null; editingTags = null; L.online = new Set(); $('#createdText').textContent = ''; $('#people').textContent = ''; $('#listName').textContent = '…'; $('#topicName').textContent = (saved().find(l=>l.id===id)||{}).name || '…'; $('#subText').textContent = 'Loading…'; $('#sheet').hidden = true; $('#menuBtn').setAttribute('aria-expanded','false'); }
+  if (switching){ leaveList(); L.id = id; L.pass = pass; L.lists = []; L.stores = []; L.old = {}; L.items = []; L.memory = []; L.members = []; L.cats = []; L.created = null; filterCat = null; editingTags = null; L.online = new Set(); $('#createdText').textContent = ''; $('#people').textContent = ''; $('#listName').textContent = '…'; $('#topicName').textContent = $('#crumbTopic').textContent = (saved().find(l=>l.id===id)||{}).name || '…'; $('#subText').textContent = 'Loading…'; $('#sheet').hidden = true; $('#menuBtn').setAttribute('aria-expanded','false'); }
   if (sub && sub !== L.sub) pileOpen = null;   // each list starts with its default: closed, or open when finished
   if (sub) { L.sub = sub; show('vList'); } else if (sub === '') { L.sub = null; show('vTopic'); }
   closeSheets();
@@ -693,8 +714,14 @@ async function openList(id, pass, snap, sub){
     else $('#subText').textContent = 'Offline. Retrying…';
   }
   if (L.id !== id) return;
+  const fromLaunch = launchLast; launchLast = false;
   // no list given (e.g. a share link): go to the newest list that still has things on it
   if (sub === undefined){
+    const newest = L.lists.find(x => !x.archived_at);
+    L.sub = newest ? newest.id : null;
+    history.replaceState(null, '', '#' + id + '.' + (L.sub || ''));
+  } else if (fromLaunch && sub && L.lists.some(x => x.id === sub && x.archived_at)){
+    // the last list was finished meanwhile: open the newest list that still has things on it
     const newest = L.lists.find(x => !x.archived_at);
     L.sub = newest ? newest.id : null;
     history.replaceState(null, '', '#' + id + '.' + (L.sub || ''));
@@ -702,11 +729,14 @@ async function openList(id, pass, snap, sub){
     L.sub = null; history.replaceState(null, '', '#' + id + '.'); toast('That list has been deleted.');
   }
   show(L.sub ? 'vList' : 'vTopic');
+  if (L.sub) store.set('pouch.last', { id, sub: L.sub });
+  if (!L.sub && wantNewList){ wantNewList = false; setTimeout(() => $('#newListBtn').click(), 0); }
   if (L.sub && !L.items.some(i => i.list === L.sub) && (curList()?.total || 0) > 0) loadOld(L.sub);
   render();
   if (switching){ connect(); join(); }
 }
 function closeSheets(){
+  closePick();
   $('#sheet').hidden = true; $('#menuBtn').setAttribute('aria-expanded', 'false');
   $('#listSheet').hidden = true; $('#listMenuBtn').setAttribute('aria-expanded', 'false');
   $('#newListForm').hidden = true; $('#newListBtn').hidden = false;
@@ -729,10 +759,10 @@ async function join(){
   const me = myName();
   $('#nameForm').hidden = !!me;
   if (!me || !L.id) return;
-  const id = L.id;
+  const id = L.id, gen = L.gen;
   try {
     const s = await rpc('pouch_join', { p_list:id, p_pass:L.pass, p_device:deviceId(), p_name:me });
-    if (L.id === id && !L.pending) apply(s);
+    if (L.id === id && !L.pending && L.gen === gen) apply(s);
     L.channel && L.channel.send({ type:'broadcast', event:'changed', payload:{} });
     trackPresence();
   } catch {}
@@ -751,7 +781,7 @@ function leaveList(){
   if (L.channel){ sb.removeChannel(L.channel); L.channel = null; }
   clearInterval(L.poll); L.poll = null;
   for (const t of deleting.values()) clearTimeout(t);
-  deleting.clear(); just.clear(); L.id = null;
+  deleting.clear(); just.clear(); tapLater.clear(); L.id = null;
 }
 function connect(){
   L.channel = sb.channel('pouch-' + L.id, { config:{ broadcast:{ self:false } } });
@@ -776,8 +806,13 @@ function refreshSoon(){
   refreshT = setTimeout(async () => {
     if (!L.id || L.pending) return;
     if (queue().length && !(await flushQueue())) return;   // send offline changes first
-    const id = L.id;
-    try { const s = await rpc('pouch_open', { p_list: id, p_pass: L.pass }); if (L.id === id && !L.pending){ apply(s); setOffline(false); } }
+    const id = L.id, gen = L.gen;
+    try {
+      const s = await rpc('pouch_open', { p_list: id, p_pass: L.pass });
+      if (L.id !== id) return;
+      if (L.pending || L.gen !== gen){ if (!L.pending) refreshSoon(); return; }   // a change happened meanwhile: this copy is out of date
+      apply(s); setOffline(false);
+    }
     catch (err) {
       if (err.wrong && L.id === id){ forgetLocal(id); leaveList(); showGate(id, true); }
       else if (err.deleted && L.id === id) topicGone(id);
@@ -792,6 +827,13 @@ function apply(s){
     L.sub = null; history.replaceState(null, '', '#' + L.id + '.'); show('vTopic'); toast('That list has been deleted.');
   }
   if (filterCat && !L.cats.some(c => c.id === filterCat)) filterCat = null;
+  for (const [k, at] of tapLater){
+    const [sub, key] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
+    const it = L.items.find(i => i.list === sub && keyOf(i.text) === key);
+    if (it && !it.id.startsWith('tmp-')){ tapLater.delete(k); if (!it.done) setTimeout(() => toggle(it.id), 0); }
+    else if (it) it.done = true;
+    else if (Date.now() - at > 60000) tapLater.delete(k);
+  }
   saveList(L.id, L.pass, L.name);
   saveCopy(s);
   render();
@@ -800,7 +842,7 @@ function apply(s){
 /* ================= offline ================= */
 // The last copy of each topic is kept on this phone, so lists open without signal.
 // Changes made offline wait in a queue and are sent, in order, when the connection is back.
-const isNetErr = err => !navigator.onLine || /fetch|network|load failed|timed out|timeout/i.test((err && err.message) || '');
+const isNetErr = err => !navigator.onLine || /fetch|network|load failed|timed out|timeout|abort/i.test((err && err.message) || '');
 const queue = () => store.get('pouch.queue', []);
 function setOffline(on){
   L.offline = on;
@@ -860,12 +902,13 @@ async function change(fn, args, optimistic){
   const id = L.id;
   const call = { fn, args: { p_list: id, p_pass: L.pass, ...args } };
   // while earlier offline changes are waiting, line up behind them so the order stays right
-  if (queue().length){ enqueue(call); flushQueue().then(ok => { if (ok) refreshSoon(); }); return; }
+  if (queue().length){ L.gen++; enqueue(call); flushQueue().then(ok => { if (ok) refreshSoon(); }); return; }
   L.pending++;
+  const gen = ++L.gen;
   try {
     const s = await rpc(fn, { p_list: id, p_pass: L.pass, ...args });
     L.pending--;
-    if (L.id === id && L.pending === 0) apply(s);
+    if (L.id === id && L.pending === 0){ if (L.gen === gen) apply(s); else refreshSoon(); }
     L.channel && L.channel.send({ type:'broadcast', event:'changed', payload:{} });
   } catch (err) {
     L.pending--;
@@ -918,7 +961,13 @@ function addItem(raw){
   });
 }
 function toggle(id){
-  const it = L.items.find(i => i.id === id); if (!it || id.startsWith('tmp-')) return;
+  const it = L.items.find(i => i.id === id); if (!it) return;
+  if (id.startsWith('tmp-')){
+    const k = it.list + '|' + keyOf(it.text);
+    if (tapLater.has(k)){ tapLater.delete(k); it.done = false; }
+    else { tapLater.set(k, Date.now()); it.done = true; }
+    render(); return;
+  }
   if (deleting.has(id)){ undoDelete([id]); return; }
   if (!it.done && L.mode === 'delete'){
     it.done = true; just.add(id); render();
@@ -1181,14 +1230,15 @@ function renderList(){
   $('#subText').textContent = open ? `${open} to get` : (done.length ? 'All done' : 'Empty');
 
   const st = L.stores.find(x => x.id === curStore());
-  $('#createdText').textContent = L.name + (list ? ' · ' + dayLabel(list.created_at) : '') + (st ? ' · ' + st.name : '');
-  $('#createdSep').hidden = false;
+  // the topic's name is in the back button above, so the line under the title is just date and store
+  $('#createdText').textContent = [list && dayLabel(list.created_at) !== list.name ? dayLabel(list.created_at) : '', st ? st.name : ''].filter(Boolean).join(' · ');
+  $('#createdSep').hidden = !$('#createdText').textContent;
   renderChips();
 }
 /* The topic screen: settings, + New list, open lists, history */
 let historyAll = false;
 function renderTopic(){
-  $('#topicName').textContent = L.name || '…';
+  $('#topicName').textContent = L.name || '…'; $('#crumbTopic').textContent = L.name || 'Topic';
   $('#modeHide').setAttribute('aria-pressed', String(L.mode === 'hide'));
   $('#modeDelete').setAttribute('aria-pressed', String(L.mode === 'delete'));
   if (!$('#modeDelete').dataset.armed) $('#modeHint').textContent = L.mode === 'hide'
@@ -1785,6 +1835,19 @@ $('#reuseBtn').addEventListener('click', async () => {
   finally { btn.disabled = false; }
 });
 $('#listBack').addEventListener('click', () => { location.hash = L.id + '.'; });
+// "+ New" on a list: a new list in this topic, or a new topic
+function closePick(){ $('#newPick').hidden = true; $('#crumbNew').setAttribute('aria-expanded', 'false'); }
+$('#crumbNew').addEventListener('click', () => {
+  const open = $('#newPick').hidden;
+  $('#newPick').hidden = !open; $('#crumbNew').setAttribute('aria-expanded', String(open));
+  $('#pickTopic').textContent = $('#topicName').textContent;
+});
+let wantNewList = false;
+$('#pickList').addEventListener('click', () => { closePick(); wantNewList = true; location.hash = L.id + '.'; });
+$('#pickTopicBtn').addEventListener('click', () => {
+  closePick(); location.hash = '';
+  setTimeout(() => { $('#newForm').scrollIntoView({ block:'start', behavior:'smooth' }); $('#newName').focus({ preventScroll:true }); }, 80);
+});
 $('#historyMore').addEventListener('click', () => { historyAll = true; render(); });
 $('#newListBtn').addEventListener('click', () => {
   $('#newListBtn').hidden = true; $('#newListForm').hidden = false;
@@ -1864,6 +1927,13 @@ $('#deleteSubBtn').addEventListener('click', async () => {
 });
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
+(function openLast(){
+  if (location.hash.slice(1) || !sb) return;
+  const last = store.get('pouch.last', null);
+  if (!last || !saved().some(l => l.id === last.id)) return;
+  launchLast = true;
+  history.replaceState(null, '', '#' + last.id + '.' + last.sub);
+})();
 route();
 if (queue().length) flushQueue();
 </script>

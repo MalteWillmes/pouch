@@ -47,6 +47,7 @@ Tip: on your phone, open that address and use **Add to Home Screen** (iPhone: Sh
 - **New topic:** type your name, a topic name and a password on the start page. Its first list (named with today's date) opens straight away.
 - **New list:** on the topic screen tap **+ New list**. It's named with today's date (rename it if you like). If the newest open list still has unbought items, it asks whether to move them to the new list (it names them), and you choose **Move them** or **Leave them**.
 - **History:** a list where everything is crossed off moves to **History** on the topic screen automatically, showing what was bought on that trip. Open it any time; adding something or bringing an item back reopens it. A finished list has a button to put all its items on your open list again (or on a new list if none is open).
+- **Opening Pouch** takes you straight to the list you used last (or, if that one is finished, the topic's newest open list). On a list, the button with the topic's name at the top goes back to the topic, and **+ New** makes a new list in that topic or a new topic.
 - **List menu (⋯ on a list):** rename or delete the list, open Categories, or jump to the topic's settings.
 - **Share:** tap the share icon. The link includes the password, so whoever taps it gets straight into the topic's newest list, and their phone remembers the topic.
 - **Add several at once:** separate items with commas, like `2 milk, bread, 200g cheese`, or paste a list with one item per line.
