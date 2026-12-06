@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- Pouch – shared lists. Copyright (C) 2026 Malte Willmes.
+     Free software under the GNU Affero General Public License v3 (see LICENSE). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -17,8 +19,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>const APP_VERSION = "20261206111359";</script>
-<script src="categories.js?v=20261206111359"></script>
+<script>const APP_VERSION = "20261206112035";</script>
+<script src="categories.js?v=20261206112035"></script>
 <style>
 /* Layout: one thumb-friendly column; sticky add bar; open items first, crossed-off pile tucked below */
 :root{
@@ -83,6 +85,8 @@ input:focus{border-color:var(--gum)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:14px}
 .card h2{font:600 22px var(--display);margin:0}
 .hint{color:var(--muted);font-size:14px;margin:0}
+.foot{color:var(--muted);font-size:13px;text-align:center;margin:4px 0 0}
+.foot a{color:inherit}
 
 /* home */
 .hero{display:flex;align-items:center;gap:14px}
@@ -308,6 +312,7 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
     <p class="err" id="newErr" hidden></p>
     <button class="btn" id="newBtn" type="submit">Create topic</button>
   </form>
+  <p class="foot">Pouch is free software (<a href="https://github.com/MalteWillmes/pouch/blob/main/LICENSE">AGPL-3.0</a>) · <a href="https://github.com/MalteWillmes/pouch">Source code</a></p>
 </main>
 
 <!-- Password gate -->

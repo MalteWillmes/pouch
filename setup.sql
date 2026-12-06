@@ -1,3 +1,6 @@
+-- Pouch – shared lists. Copyright (C) 2026 Malte Willmes.
+-- Free software under the GNU Affero General Public License v3 (see LICENSE).
+--
 -- Pouch: shared topics with lists, a link + password per topic.
 -- Paste this whole file into Supabase -> SQL Editor -> New query, then press Run.
 -- Safe to run again later: it only creates what's missing and replaces the functions.

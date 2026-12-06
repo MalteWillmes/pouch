@@ -1,4 +1,7 @@
-/* Pouch – starter grocery categories and the words that put items in them.
+/* Pouch – shared lists. Copyright (C) 2026 Malte Willmes.
+   Free software under the GNU Affero General Public License v3 (see LICENSE).
+
+   Pouch – starter grocery categories and the words that put items in them.
    Each category has a name in English, German and Norwegian, and a word list
    that mixes all three languages. Items can match several categories.
    Order = a typical walk through a supermarket. */

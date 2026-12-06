@@ -1,4 +1,7 @@
-/* Pouch offline helper.
+/* Pouch – shared lists. Copyright (C) 2026 Malte Willmes.
+   Free software under the GNU Affero General Public License v3 (see LICENSE).
+
+   Pouch offline helper.
    Keeps a copy of the app itself so it opens without signal. Your lists are not stored here;
    the page keeps the last copy it saw and syncs changes when you're back online. */
 const CACHE = 'pouch-app-v1';

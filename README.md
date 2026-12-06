@@ -78,3 +78,11 @@ Tip: on your phone, open that address and use **Add to Home Screen** (iPhone: Sh
 - **App updates:** phones that keep Pouch open (a browser tab or the home-screen app) check for a new version when you switch back to them and every few minutes, then reload themselves, but never while you're typing or editing. Publish changes with `./publish.sh "what changed"`, which stamps a new version into `index.html` and `version.txt` and pushes.
 - **Offline:** Pouch keeps a copy of the app and of each topic you've opened on your phone, so it opens without signal. Changes you make offline (cross off, add, rename…) wait on the phone, marked **Offline · changes sync when you're back**, and are sent as soon as there's a connection. Creating or deleting lists needs a connection.
 - **Live updates** use Supabase Realtime. If changes only show up after about 30 seconds instead of instantly, open **Realtime → Settings** in Supabase and make sure public channel access is allowed. The app also refreshes whenever you switch back to it.
+
+## License
+
+Pouch is free software: you can use, study, share and change it under the terms of the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0).
+
+In short: anyone may run, copy and modify Pouch, but if they share a changed version – or run one as a website for others to use – they must make their source code available under the same license. That keeps every copy of Pouch free.
+
+Copyright © 2026 Malte Willmes. Pouch uses [supabase-js](https://github.com/supabase/supabase-js) (MIT) and the Fredoka and Figtree fonts (SIL Open Font License).
